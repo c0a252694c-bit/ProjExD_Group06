@@ -118,29 +118,55 @@ class Enemy(pg.sprite.Sprite):
     """
     敵機に関するクラス（担当：CAI）
     """
+    types = {"enemy1": (5, 2), "enemy2": (3, 4), "enemy3_n2": (1, 8)}  # 画像名: (速度, HP)
+
     def __init__(self) -> None:
         """
         大・中・小のいずれかの敵機を画面上端に生成する
         """
         super().__init__()
-        name, speed = random.choices(
-            [("enemy1", 5), ("enemy2", 3), ("enemy3_n2", 1)],  # 画像名と速度
-            weights=[6, 3, 1],  # 大きい敵ほど出にくい
-        )[0]
-        self.image = pg.image.load(f"fig2/{name}.png").convert_alpha()
+        self.name = random.choices(list(__class__.types), weights=[6, 3, 1])[0]
+        self.speed, self.max_hp = __class__.types[self.name]
+        self.hp = self.max_hp
+        self.normal_image = pg.image.load(f"fig2/{self.name}.png").convert_alpha()
+        self.image = self.normal_image
         half = self.image.get_width() // 2
         x = random.randint(half, WIDTH - half)  # 左右にはみ出さない位置
         self.rect = self.image.get_rect(midbottom=(x, 0))
-        self.speed = speed
-        self.name = name  # 爆発画像を選ぶために保持する
+        self.hit_timer = 0  # 被弾画像を表示する残りフレーム
 
     def update(self) -> None:
         """
         敵機を下に移動させ，画面外に出たら削除する
         """
+        if self.hit_timer > 0:
+            self.hit_timer -= 1
+            if self.hit_timer == 0:
+                self.image = self.normal_image
         self.rect.move_ip(0, self.speed)
         if self.rect.top > HEIGHT:
             self.kill()
+
+    def damage(self) -> bool:
+        """
+        HPを1減らし，撃墜されたらTrueを返す
+        """
+        self.hp -= 1
+        if self.name == "enemy2" and self.hp > 0:  # 被弾画像があるのは中型だけ
+            self.image = pg.image.load("fig2/enemy2_hit.png").convert_alpha()
+            self.hit_timer = 10
+        return self.hp <= 0
+
+    def draw_hp(self, screen: pg.Surface) -> None:
+        """
+        敵機の上にHPバーを描画する
+        引数 screen：画面Surface
+        """
+        bar = pg.Rect(self.rect.left, self.rect.top - 8, self.rect.width, 5)
+        pg.draw.rect(screen, (80, 80, 80), bar)  # 背景（減った分）
+        bar.width = self.rect.width * self.hp // self.max_hp
+        pg.draw.rect(screen, (230, 50, 50), bar)  # 残りHP
+
 
 class Explosion(pg.sprite.Sprite):
     """
@@ -221,10 +247,14 @@ def main() -> None:
         bullets.update()
         bullets.draw(screen)
         enemies.update()
-        hits = pg.sprite.groupcollide(enemies, bullets, True, True)  # 敵機と弾の衝突判定
+        hits = pg.sprite.groupcollide(enemies, bullets, False, True)  # 弾だけ消す
         for enemy in hits:
-            explosions.add(Explosion(enemy))    
+            if enemy.damage():
+                enemy.kill()
+                explosions.add(Explosion(enemy))
         enemies.draw(screen)
+        for enemy in enemies:
+            enemy.draw_hp(screen)
         explosions.update()
         explosions.draw(screen)
         score.update(screen)
